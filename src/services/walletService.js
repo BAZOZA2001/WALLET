@@ -11,13 +11,19 @@ function createWalletService(store) {
     }
   }
 
-  function getWallet(id) {
-    const wallet = store.wallets.get(id);
+  async function getWallet(id) {
+    if (
+      typeof id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    ) {
+      throw new AppError(404, 'Wallet not found');
+    }
+    const wallet = await store.getWallet(id);
     if (!wallet) throw new AppError(404, 'Wallet not found');
     return wallet;
   }
 
-  function createWallet(currency = 'RWF') {
+  async function createWallet(currency = 'RWF') {
     if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
       throw new AppError(400, 'Currency must be a 3-letter uppercase code, e.g. RWF');
     }
@@ -27,49 +33,60 @@ function createWalletService(store) {
       currency,
       createdAt: new Date().toISOString(),
     };
-    store.wallets.set(wallet.id, wallet);
-    store.transactions.set(wallet.id, []);
-    return wallet;
+    return store.createWallet(wallet);
   }
 
-  function recordTransaction(wallet, type, amount) {
-    const tx = {
+  function recordTransaction(wallet, type, amount, balanceAfter) {
+    return {
       id: crypto.randomUUID(),
       walletId: wallet.id,
       type, // 'deposit' | 'withdrawal'
       amount,
-      balanceAfter: wallet.balance,
+      balanceAfter,
       createdAt: new Date().toISOString(),
     };
-    store.transactions.get(wallet.id).push(tx);
-    return tx;
   }
 
   // Rule: validate FIRST, change data LAST.
   // If any check throws, nothing has been modified, so a failed operation leaves
   // both the balance and the history untouched.
-  function deposit(id, amount) {
-    const wallet = getWallet(id);
+  async function deposit(id, amount) {
+    const wallet = await getWallet(id);
     assertValidAmount(amount);
-    wallet.balance += amount;
-    recordTransaction(wallet, 'deposit', amount);
-    return wallet;
+    const updatedWallet = await store.withWalletTransaction(id, (currentWallet) => {
+      const balance = currentWallet.balance + amount;
+      if (!Number.isSafeInteger(balance)) {
+        throw new AppError(422, 'Balance exceeds the supported integer range');
+      }
+      return {
+        balance,
+        transaction: recordTransaction(currentWallet, 'deposit', amount, balance),
+      };
+    });
+    if (!updatedWallet) throw new AppError(404, 'Wallet not found');
+    return updatedWallet;
   }
 
-  function withdraw(id, amount) {
-    const wallet = getWallet(id);
+  async function withdraw(id, amount) {
+    const wallet = await getWallet(id);
     assertValidAmount(amount);
-    if (amount > wallet.balance) {
-      throw new AppError(422, 'Insufficient funds');
-    }
-    wallet.balance -= amount;
-    recordTransaction(wallet, 'withdrawal', amount);
-    return wallet;
+    const updatedWallet = await store.withWalletTransaction(id, (currentWallet) => {
+      if (amount > currentWallet.balance) {
+        throw new AppError(422, 'Insufficient funds');
+      }
+      const balance = currentWallet.balance - amount;
+      return {
+        balance,
+        transaction: recordTransaction(currentWallet, 'withdrawal', amount, balance),
+      };
+    });
+    if (!updatedWallet) throw new AppError(404, 'Wallet not found');
+    return updatedWallet;
   }
 
-  function getTransactions(id) {
-    getWallet(id); // throws 404 if the wallet doesn't exist
-    return store.transactions.get(id);
+  async function getTransactions(id) {
+    await getWallet(id);
+    return store.getTransactions(id);
   }
 
   return { createWallet, getWallet, deposit, withdraw, getTransactions };

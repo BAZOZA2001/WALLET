@@ -1,10 +1,11 @@
 // INTEGRATION TESTS: real HTTP requests against the Express app via Supertest.
 const request = require('supertest');
 const { createApp } = require('../src/app');
+const { createStore } = require('../src/store/memoryStore');
 
 let app;
 beforeEach(() => {
-  app = createApp(); // fresh empty store for every test
+  app = createApp(createStore()); // isolated store for every test
 });
 
 const createWallet = async () => (await request(app).post('/wallets').send({})).body;

@@ -1,22 +1,32 @@
 # Mini Wallet API
 
 A small REST API to create wallets, deposit, withdraw, and view transaction history.
-Built with **Node.js + Express**, using an **in-memory store** (no database to install).
+Built with **Node.js + Express + PostgreSQL**.
 
 ## Setup
 
-Requires Node.js 18+.
+Requires Node.js 18+ and a running PostgreSQL server. Create the database once:
 
 ```bash
-npm install
-npm start          # runs on http://localhost:3000  (set PORT to change)
+createdb mini_wallet
 ```
+
+Set the connection string to match your local PostgreSQL username and password, then install and start:
+```bash
+export DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/mini_wallet"
+npm install
+npm start
+```
+
+The app creates the `wallets` and `wallet_transactions` tables automatically on startup. Set `PORT` to change the default API port (`3000`).
 
 ## Run the tests
 
 ```bash
 npm test
 ```
+
+The API and service tests use an isolated in-memory test store; the running server uses PostgreSQL.
 
 ## Endpoints
 
@@ -44,6 +54,54 @@ curl -X POST localhost:3000/wallets/<id>/withdraw -H "Content-Type: application/
 curl localhost:3000/wallets/<id>/transactions
 ```
 
+## Live evaluator demo
+
+Start the API in one terminal:
+```bash
+npm start
+```
+
+In a second terminal, create a wallet:
+```bash
+curl -i -X POST http://localhost:3000/wallets \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+Copy the `id` from the response and replace `<id>` below:
+```bash
+# Show wallet details and starting balance (0)
+curl -i http://localhost:3000/wallets/<id>
+
+# Deposit 5000
+curl -i -X POST http://localhost:3000/wallets/<id>/deposit \
+  -H "Content-Type: application/json" -d '{"amount":5000}'
+
+# Withdraw 2000
+curl -i -X POST http://localhost:3000/wallets/<id>/withdraw \
+  -H "Content-Type: application/json" -d '{"amount":2000}'
+
+# Show the final balance (3000)
+curl -i http://localhost:3000/wallets/<id>
+
+# Show the deposit and withdrawal entries
+curl -i http://localhost:3000/wallets/<id>/transactions
+```
+
+The running API writes to PostgreSQL. To show the actual database records, open another terminal and run:
+```bash
+psql "$DATABASE_URL"
+```
+
+Then query the tables:
+```sql
+SELECT id, balance, currency, created_at FROM wallets;
+SELECT id, wallet_id, type, amount, balance_after, created_at
+FROM wallet_transactions
+ORDER BY sequence_id;
+```
+
+The wallet row should show a balance of `3000`; the transaction table should show a `deposit` of `5000` and a `withdrawal` of `2000`. The schema is in `src/store/schema.sql`. The in-memory store is only used to isolate automated tests.
+
 ## Project structure
 
 ```
@@ -53,7 +111,7 @@ src/
   routes/                URL -> controller
   controllers/           HTTP in/out only
   services/              ALL business rules
-  store/                 in-memory data (Maps)
+  store/                 PostgreSQL adapter and SQL schema
   middleware/            consistent error handling
 tests/
   walletService.test.js  unit tests
@@ -66,5 +124,5 @@ tests/
 - **Validate first, change data last.** In the service, every check happens before the balance or history is modified, so a failed request can never leave partial changes.
 - **Layers.** Routes -> controllers -> service -> store. Business rules are only in the service, so they are easy to test and to explain.
 - **Unique IDs** via `crypto.randomUUID()`.
-- **Concurrency.** Node runs JavaScript on one thread and the service code is synchronous, so two withdrawals can never interleave and overdraw a wallet. With a real SQL database I would use a transaction with a row lock (`SELECT ... FOR UPDATE`).
-- **Why in-memory?** The assessment allows it and it keeps setup to two commands. The store is isolated in one file, so swapping in SQLite/PostgreSQL would only change that layer and the service.
+- **Concurrency.** Deposits and withdrawals use a PostgreSQL transaction and lock the wallet row with `SELECT ... FOR UPDATE`, preventing concurrent withdrawals from overdrawing it.
+- **Persistence.** Wallets and transaction history are stored in PostgreSQL and remain available after the server restarts.

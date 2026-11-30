@@ -1,10 +1,28 @@
-// The "database": two plain JavaScript Maps living in memory.
-// Data is lost when the server restarts (allowed by the assessment).
-// createStore() gives a fresh, empty store, which makes tests easy.
+// Test-only store. Production uses postgresStore.js.
 function createStore() {
+  const wallets = new Map();
+  const transactions = new Map();
+
   return {
-    wallets: new Map(),      // walletId -> { id, balance, currency, createdAt }
-    transactions: new Map(), // walletId -> [ transaction, transaction, ... ]
+    async createWallet(wallet) {
+      wallets.set(wallet.id, wallet);
+      transactions.set(wallet.id, []);
+      return wallet;
+    },
+    async getWallet(id) {
+      return wallets.get(id) || null;
+    },
+    async withWalletTransaction(id, update) {
+      const wallet = wallets.get(id);
+      if (!wallet) return null;
+      const { balance, transaction } = update(wallet);
+      wallet.balance = balance;
+      transactions.get(id).push(transaction);
+      return wallet;
+    },
+    async getTransactions(id) {
+      return transactions.get(id);
+    },
   };
 }
 
