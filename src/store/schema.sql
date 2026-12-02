@@ -1,11 +1,28 @@
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY,
+  email VARCHAR(320) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  password_hash TEXT NOT NULL,
+  role VARCHAR(10) NOT NULL CHECK (role IN ('admin', 'customer')),
+  created_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS wallets (
   id UUID PRIMARY KEY,
+  owner_id UUID NOT NULL REFERENCES users(id),
   balance BIGINT NOT NULL DEFAULT 0
     CHECK (balance >= 0 AND balance <= 9007199254740991),
   currency VARCHAR(3) NOT NULL
     CHECK (currency ~ '^[A-Z]{3}$'),
   created_at TIMESTAMPTZ NOT NULL
 );
+
+ALTER TABLE wallets
+  ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS wallets_one_per_owner_idx
+  ON wallets (owner_id)
+  WHERE owner_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS wallet_transactions (
   sequence_id BIGSERIAL PRIMARY KEY,

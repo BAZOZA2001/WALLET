@@ -1,12 +1,12 @@
 const express = require('express');
 
-function createWalletRoutes(controller) {
+function createWalletRoutes(controller, authenticate, requireRole) {
   const router = express.Router();
   const asyncHandler = (handler) => (req, res, next) => {
     Promise.resolve(handler(req, res, next)).catch(next);
   };
 
-  router.post('/', asyncHandler(controller.create));
+  router.use(authenticate, requireRole('customer'));
   router.get('/:id', asyncHandler(controller.get));
   router.post('/:id/deposit', asyncHandler(controller.deposit));
   router.post('/:id/withdraw', asyncHandler(controller.withdraw));

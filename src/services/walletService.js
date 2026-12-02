@@ -11,29 +11,16 @@ function createWalletService(store) {
     }
   }
 
-  async function getWallet(id) {
+  async function getWallet(id, ownerId) {
     if (
       typeof id !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     ) {
       throw new AppError(404, 'Wallet not found');
     }
-    const wallet = await store.getWallet(id);
+    const wallet = await store.getWallet(id, ownerId);
     if (!wallet) throw new AppError(404, 'Wallet not found');
     return wallet;
-  }
-
-  async function createWallet(currency = 'RWF') {
-    if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
-      throw new AppError(400, 'Currency must be a 3-letter uppercase code, e.g. RWF');
-    }
-    const wallet = {
-      id: crypto.randomUUID(), // unique identifier
-      balance: 0,              // starts at zero
-      currency,
-      createdAt: new Date().toISOString(),
-    };
-    return store.createWallet(wallet);
   }
 
   function recordTransaction(wallet, type, amount, balanceAfter) {
@@ -50,10 +37,10 @@ function createWalletService(store) {
   // Rule: validate FIRST, change data LAST.
   // If any check throws, nothing has been modified, so a failed operation leaves
   // both the balance and the history untouched.
-  async function deposit(id, amount) {
-    const wallet = await getWallet(id);
+  async function deposit(id, amount, ownerId) {
+    await getWallet(id, ownerId);
     assertValidAmount(amount);
-    const updatedWallet = await store.withWalletTransaction(id, (currentWallet) => {
+    const updatedWallet = await store.withWalletTransaction(id, ownerId, (currentWallet) => {
       const balance = currentWallet.balance + amount;
       if (!Number.isSafeInteger(balance)) {
         throw new AppError(422, 'Balance exceeds the supported integer range');
@@ -67,10 +54,10 @@ function createWalletService(store) {
     return updatedWallet;
   }
 
-  async function withdraw(id, amount) {
-    const wallet = await getWallet(id);
+  async function withdraw(id, amount, ownerId) {
+    await getWallet(id, ownerId);
     assertValidAmount(amount);
-    const updatedWallet = await store.withWalletTransaction(id, (currentWallet) => {
+    const updatedWallet = await store.withWalletTransaction(id, ownerId, (currentWallet) => {
       if (amount > currentWallet.balance) {
         throw new AppError(422, 'Insufficient funds');
       }
@@ -84,12 +71,20 @@ function createWalletService(store) {
     return updatedWallet;
   }
 
-  async function getTransactions(id) {
-    await getWallet(id);
-    return store.getTransactions(id);
+  async function getTransactions(id, ownerId) {
+    await getWallet(id, ownerId);
+    const transactions = await store.getTransactions(id, ownerId);
+    if (!transactions) throw new AppError(404, 'Wallet not found');
+    return transactions;
   }
 
-  return { createWallet, getWallet, deposit, withdraw, getTransactions };
+  async function getMyTransactions(ownerId) {
+    const transactions = await store.getTransactionsForOwner(ownerId);
+    if (!transactions) throw new AppError(404, 'Account not found');
+    return transactions;
+  }
+
+  return { getWallet, deposit, withdraw, getTransactions, getMyTransactions };
 }
 
 module.exports = { createWalletService };
